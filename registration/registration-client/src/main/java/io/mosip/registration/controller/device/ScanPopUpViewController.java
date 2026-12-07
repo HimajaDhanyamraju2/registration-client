@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.Optional;
 import java.util.ResourceBundle;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 
 import io.mosip.kernel.core.logger.spi.Logger;
+import io.mosip.registration.api.docscanner.DeviceType;
 import io.mosip.registration.api.docscanner.DocScannerFacade;
 import io.mosip.registration.api.docscanner.DocScannerUtil;
 import io.mosip.registration.api.docscanner.dto.DocScanDevice;
@@ -20,6 +22,7 @@ import io.mosip.registration.constants.RegistrationUIConstants;
 import io.mosip.registration.context.SessionContext;
 import io.mosip.registration.controller.BaseController;
 import io.mosip.registration.controller.reg.DocumentScanController;
+import io.mosip.registration.controller.settings.impl.DeviceSettingsController;
 import io.mosip.registration.util.common.RectangleSelection;
 import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
@@ -40,6 +43,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.GridPane;
@@ -105,6 +109,10 @@ public class ScanPopUpViewController extends BaseController implements Initializ
 	private StackPane groupStackPane;
 	@FXML
 	private ScrollPane docPreviewScrollPane;
+	@FXML
+	private Label scanDeviceLabel;
+	@FXML
+	private Button changeDeviceBtn;
 
 	@Autowired
 	private BaseController baseController;
@@ -114,6 +122,8 @@ public class ScanPopUpViewController extends BaseController implements Initializ
 	private DocumentScanController documentScanController;
 	@Autowired
 	private DocScannerFacade docScannerFacade;
+	@Autowired
+	private DeviceSettingsController deviceSettingsController;
 
 	@Value("${mosip.doc.stage.width:1200}")
 	private int width;
@@ -257,6 +267,7 @@ public class ScanPopUpViewController extends BaseController implements Initializ
 			rectangleSelection = null;
 			clearSelection();
 			setScanImageViewZoomable();
+			updateScanDeviceLabel();
 
 			LOGGER.info("Opening pop-up screen to scan for user registration");
 
@@ -290,6 +301,54 @@ public class ScanPopUpViewController extends BaseController implements Initializ
 		});
 	}
 
+
+	/**
+	 * Lets the operator switch the document scan device (e.g. from the laptop webcam to
+	 * the document scanner) without closing this popup or the ongoing registration.
+	 * Pages already scanned in this popup are kept.
+	 */
+	@FXML
+	public void changeDevice() {
+		LOGGER.info("Change device requested from document scan popup");
+		// Release the current device (the webcam stays locked while streaming) before another one is picked.
+		stopStreaming();
+		clearSelection();
+		deviceSettingsController.openAsPopup(popupStage,
+				applicationContext.getApplicationLanguageLabelBundle().getString("deviceSettings"),
+				this::refreshSelectedDevice);
+	}
+
+	/**
+	 * Picks up the device selected in device settings. Capture already looks the device up by
+	 * the selected id on every scan; streaming uses {@link #docScanDevice}, so refresh it here.
+	 */
+	private void refreshSelectedDevice() {
+		String selectedId = documentScanController.getSelectedScanDeviceName();
+		Optional<DocScanDevice> selected = docScannerFacade.getConnectedDevices().stream()
+				.filter(device -> device.getId().equals(selectedId)).findFirst();
+		if (selected.isPresent()) {
+			docScanDevice = selected.get();
+			LOGGER.info("Document scan device is now {}", selectedId);
+		} else {
+			LOGGER.warn("Selected document scan device {} is not connected", selectedId);
+		}
+		updateScanDeviceLabel();
+	}
+
+	private void updateScanDeviceLabel() {
+		if (scanDeviceLabel == null) {
+			return;
+		}
+		String text = "";
+		if (docScanDevice != null) {
+			text = docScanDevice.getName() != null ? docScanDevice.getName() : docScanDevice.getId();
+			if (DeviceType.CAMERA.equals(docScanDevice.getDeviceType())) {
+				text = text + " (" + applicationContext.getApplicationLanguageLabelBundle().getString("webcam") + ")";
+			}
+		}
+		scanDeviceLabel.setText(text);
+		scanDeviceLabel.setTooltip(new Tooltip(text));
+	}
 
 	@FXML
 	public void preview() {
@@ -694,6 +753,7 @@ public class ScanPopUpViewController extends BaseController implements Initializ
 		saveBtn.setDisable(true);
 		captureBtn.setDisable(true);
 		streamBtn.setDisable(true);
+		changeDeviceBtn.setDisable(true);
 		cancelBtn.setDisable(true);
 		cropButton.setDisable(true);
 		previewBtn.setDisable(true);

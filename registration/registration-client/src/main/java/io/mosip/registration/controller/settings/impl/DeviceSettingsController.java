@@ -1,5 +1,6 @@
 package io.mosip.registration.controller.settings.impl;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -30,8 +31,12 @@ import io.mosip.registration.mdm.service.impl.MosipDeviceSpecificationFactory;
 import javafx.concurrent.Service;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
+import javafx.geometry.Rectangle2D;
 import javafx.geometry.NodeOrientation;
 import javafx.geometry.Pos;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -47,6 +52,10 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 
 @Controller
 public class DeviceSettingsController extends BaseController implements SettingsInterface {
@@ -75,6 +84,9 @@ public class DeviceSettingsController extends BaseController implements Settings
 	private Button submit;
 
 	@FXML
+	private Button closeButton;
+
+	@FXML
 	private StackPane progressIndicatorPane;
 
 	@FXML
@@ -88,6 +100,103 @@ public class DeviceSettingsController extends BaseController implements Settings
 
 	@Autowired
 	private DocumentScanController documentScanController;
+
+	/**
+	 * Stage of the device settings popup while it is showing, null otherwise. Static
+	 * so that BaseController.generateAlert() can parent alerts to it without having
+	 * to inject this controller.
+	 */
+	private static Stage activePopupStage;
+
+	private Runnable onPopupClose;
+
+	/**
+	 * @return the device settings popup stage if it is currently showing, else null
+	 */
+	public static Stage getActivePopupStage() {
+		return activePopupStage != null && activePopupStage.isShowing() ? activePopupStage : null;
+	}
+
+	/**
+	 * True from the moment a popup starts being built (its content is filled before it is
+	 * shown) until it is hidden.
+	 */
+	private boolean isPopupMode() {
+		return activePopupStage != null;
+	}
+
+	/**
+	 * Opens device settings as a modal popup over the given owner window, leaving the
+	 * screen underneath (for example an ongoing registration, or the document scan
+	 * popup) untouched. Selections made here take effect immediately, as they are
+	 * held in {@link MosipDeviceSpecificationFactory} and {@link DocumentScanController}.
+	 *
+	 * @param owner   window the popup is modal to
+	 * @param title   header text of the popup
+	 * @param onClose called on the FX thread after the popup is closed; may be null
+	 */
+	public void openAsPopup(Window owner, String title, Runnable onClose) {
+		if (isPopupMode()) {
+			activePopupStage.toFront();
+			return;
+		}
+		try {
+			LOGGER.info("Opening device settings as popup");
+			FXMLLoader loader = BaseController
+					.loadChild(getClass().getResource(RegistrationConstants.DEVICE_SETTINGS_CONTENT_PAGE));
+			Parent root = loader.load();
+
+			Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
+			double popupWidth = Math.min(900.0, visualBounds.getWidth() * 0.85);
+			double popupHeight = Math.min(600.0, visualBounds.getHeight() * 0.85);
+			Scene scene = new Scene(root, popupWidth, popupHeight);
+			scene.getStylesheets().add(ClassLoader.getSystemClassLoader().getResource(getCssName()).toExternalForm());
+			if (applicationContext.isPrimaryLanguageRightToLeft()) {
+				scene.setNodeOrientation(NodeOrientation.RIGHT_TO_LEFT);
+			}
+
+			Stage popupStage = new Stage();
+			popupStage.setTitle(title);
+			popupStage.setScene(scene);
+			popupStage.initModality(Modality.WINDOW_MODAL);
+			popupStage.initOwner(owner);
+			// The document scan popup is always-on-top; the device popup has to be too, or it opens behind it.
+			if (owner instanceof Stage && ((Stage) owner).isAlwaysOnTop()) {
+				popupStage.setAlwaysOnTop(true);
+			}
+			popupStage.setOnHidden(event -> {
+				activePopupStage = null;
+				Runnable callback = onPopupClose;
+				onPopupClose = null;
+				if (callback != null) {
+					callback.run();
+				}
+			});
+
+			activePopupStage = popupStage;
+			onPopupClose = onClose;
+
+			closeButton.setVisible(true);
+			closeButton.setManaged(true);
+			setHeaderLabel(title);
+
+			popupStage.show();
+			popupStage.centerOnScreen();
+		} catch (IOException | RuntimeException exception) {
+			LOGGER.error("Exception while opening device settings popup", exception);
+			activePopupStage = null;
+			onPopupClose = null;
+			generateAlert(RegistrationConstants.ERROR,
+					RegistrationUIConstants.getMessageLanguageSpecific("UNABLE_LOAD_SETTINGS_PAGE"));
+		}
+	}
+
+	@FXML
+	public void closePopup() {
+		if (activePopupStage != null) {
+			activePopupStage.close();
+		}
+	}
 
 	@Override
 	public void setHeaderLabel(String headerLabel) {
@@ -192,8 +301,7 @@ public class DeviceSettingsController extends BaseController implements Settings
 				&& Integer.parseInt(toPort.getText()) > Integer.parseInt(fromPort.getText())) {
 			ApplicationContext.setGlobalConfigValueOf(RegistrationConstants.MDM_START_PORT_RANGE, fromPort.getText());
 			ApplicationContext.setGlobalConfigValueOf(RegistrationConstants.MDM_END_PORT_RANGE, toPort.getText());
-			SessionContext.map().put(RegistrationConstants.ISPAGE_NAVIGATION_ALERT_REQ,
-					RegistrationConstants.ENABLE);
+			setNavigationAlertRequired(RegistrationConstants.ENABLE);
 			generateAlert(RegistrationConstants.ALERT_INFORMATION,
 					RegistrationUIConstants.getMessageLanguageSpecific("PORT_RANGE_MODIFIED_SUCCESSFULLY"));
 		} else {
@@ -204,8 +312,22 @@ public class DeviceSettingsController extends BaseController implements Settings
 		}
 	}
 
+	/**
+	 * ISPAGE_NAVIGATION_ALERT_REQ drives the "discard changes?" prompt of the main
+	 * screen. In popup mode the main screen is an ongoing registration, which owns
+	 * that flag, so it is left alone.
+	 */
+	private void setNavigationAlertRequired(String value) {
+		if (!isPopupMode()) {
+			SessionContext.map().put(RegistrationConstants.ISPAGE_NAVIGATION_ALERT_REQ, value);
+		}
+	}
+
 	public void scanForDevices() {
-		getStage().getScene().getRoot().setDisable(true);
+		// In popup mode only the popup is blocked; the registration screen behind it is already modal-blocked.
+		Parent rootToDisable = isPopupMode() ? activePopupStage.getScene().getRoot()
+				: getStage().getScene().getRoot();
+		rootToDisable.setDisable(true);
 		progressIndicatorPane.setVisible(true);
 
 		Service<Boolean> taskService = new Service<Boolean>() {
@@ -238,12 +360,12 @@ public class DeviceSettingsController extends BaseController implements Settings
 				contentPane.setContent(null);
 				setContent();
 			}
-			getStage().getScene().getRoot().setDisable(false);
+			rootToDisable.setDisable(false);
 			progressIndicatorPane.setVisible(false);
 			LOGGER.info("Device search completed");
 		});
 		taskService.setOnFailed(event -> {
-			getStage().getScene().getRoot().setDisable(false);
+			rootToDisable.setDisable(false);
 			progressIndicatorPane.setVisible(false);
 			LOGGER.info("Device search failed and stopped");
 		});
@@ -259,13 +381,11 @@ public class DeviceSettingsController extends BaseController implements Settings
 			fromPort.setText((String) ApplicationContext.map().get(RegistrationConstants.MDM_START_PORT_RANGE));
 			toPort.setText((String) ApplicationContext.map().get(RegistrationConstants.MDM_END_PORT_RANGE));
 			fromPort.textProperty().addListener((observable, oldValue, newValue) -> {
-				SessionContext.map().put(RegistrationConstants.ISPAGE_NAVIGATION_ALERT_REQ,
-						RegistrationConstants.DISABLE);
+				setNavigationAlertRequired(RegistrationConstants.DISABLE);
 				submit.setVisible(true);
 			});
 			toPort.textProperty().addListener((observable, oldValue, newValue) -> {
-				SessionContext.map().put(RegistrationConstants.ISPAGE_NAVIGATION_ALERT_REQ,
-						RegistrationConstants.DISABLE);
+				setNavigationAlertRequired(RegistrationConstants.DISABLE);
 				submit.setVisible(true);
 			});
 			Map<String, List<MdmBioDevice>> biometricDevices = MosipDeviceSpecificationFactory.getAvailableDeviceInfo();
@@ -280,9 +400,8 @@ public class DeviceSettingsController extends BaseController implements Settings
 			GridPane gridPane = createGridPane(columnsCount);
 			addContentToGridPane(gridPane, biometricDevices, scannerDevices);
 			contentPane.setContent(gridPane);
-			
-			SessionContext.map().put(RegistrationConstants.ISPAGE_NAVIGATION_ALERT_REQ,
-					RegistrationConstants.ENABLE);
+
+			setNavigationAlertRequired(RegistrationConstants.ENABLE);
 		} catch (RegBaseCheckedException exception) {
 			LOGGER.error(String.format("%s -> Exception while Opening Settings page  %s -> %s",
 					RegistrationConstants.USER_REG_SCAN_EXP, exception.getMessage(),
@@ -423,9 +542,15 @@ public class DeviceSettingsController extends BaseController implements Settings
 						// Add our text to the Label
 						label.setText(item.toString());
 						setGraphic(label);
-						mosipDeviceSpecificationFactory.modifySelectedDeviceInfo(item.getDeviceType(),
-								item.getSerialNumber());
 					}
+				}
+			});
+			// Persist only the operator's actual choice. (updateItem() runs for every rendered
+			// cell, so saving there selected whichever device happened to be drawn last.)
+			comboBox.valueProperty().addListener((observable, oldValue, newValue) -> {
+				if (newValue != null) {
+					mosipDeviceSpecificationFactory.modifySelectedDeviceInfo(newValue.getDeviceType(),
+							newValue.getSerialNumber());
 				}
 			});
 			deviceDetailsVbox.getChildren().add(comboBox);
@@ -490,12 +615,19 @@ public class DeviceSettingsController extends BaseController implements Settings
 						// Add our text to the Label
 						label.setText(item.toString());
 						setGraphic(label);
-						documentScanController.setSelectedScanDeviceName(item.getId());
 					}
+				}
+			});
+			comboBox.valueProperty().addListener((observable, oldValue, newValue) -> {
+				if (newValue != null) {
+					LOGGER.info("Document scan device changed to {}", newValue.getId());
+					documentScanController.setSelectedScanDeviceName(newValue.getId());
 				}
 			});
 			deviceDetailsVbox.getChildren().add(comboBox);
 		} else {
+			// Only one device connected: it is the selection, even if a previously selected one was unplugged.
+			documentScanController.setSelectedScanDeviceName(scannerDevices.get(0).getId());
 			Label deviceDetailsLabel = new Label(convertToScanDeviceInfo(scannerDevices.get(0)).toString());
 			deviceDetailsLabel.getStyleClass().add("deviceDetailsLabel");
 			deviceDetailsLabel.setWrapText(true);
@@ -511,8 +643,9 @@ public class DeviceSettingsController extends BaseController implements Settings
 			if (docScanDevice.isPresent()) 
 				return convertToScanDeviceInfo(docScanDevice.get());
 		}
-		documentScanController.setSelectedScanDeviceName(scannerDevices.get(0).getName());
-		return convertToScanDeviceInfo(scannerDevices.get(0));
+		DocScanDevice defaultDevice = documentScanController.getDefaultScanDevice(scannerDevices);
+		documentScanController.setSelectedScanDeviceName(defaultDevice.getId());
+		return convertToScanDeviceInfo(defaultDevice);
 	}
 
 	private ScanDeviceInfo convertToScanDeviceInfo(DocScanDevice device) {

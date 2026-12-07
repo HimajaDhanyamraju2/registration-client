@@ -56,6 +56,7 @@ public class RegistrationConstants {
 	public static final String REG_PREVIEW_PAGE = "/fxml/RegistrationPreview.fxml";
 	public static final String REG_AUTH_PAGE = "/fxml/OperatorAuthentication.fxml";
 	public static final String SETTINGS_PAGE = "/fxml/Settings.fxml";
+	public static final String DEVICE_SETTINGS_CONTENT_PAGE = "/fxml/DeviceSettingsContent.fxml";
 	public static final String FXML_PATH = "/fxml/";
 	public static final String BIOMETRICS_SCAN_PAGE = "/fxml/BiometricScanPopUp.fxml";
 

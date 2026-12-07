@@ -225,13 +225,20 @@ public class SettingsController extends BaseController {
 		LOGGER.info("Loading {} screen started.", fxmlName);
 		try {
 			exitWindow();
+			String controllerName = fxmlName.replace(".fxml", "Controller");
 			if (getRegistrationDTOFromSession() != null) {
+				if ("DeviceSettingsController".equals(controllerName)) {
+					// Keep the ongoing registration: change devices in a popup over it instead of navigating away.
+					deviceSettingsController.openAsPopup(fXComponents.getStage(), headerLabel, null);
+					return;
+				}
 				goToSettingsFromRegistration();
 			}
 			FXMLLoader fxmlLoader = BaseController
 					.loadChild(getClass().getResource(RegistrationConstants.FXML_PATH.concat(fxmlName)));
 			Parent root = fxmlLoader.load();
-			setHeader(fxmlLoader.getController().getClass().getSimpleName(), headerLabel);
+			// Derived from the FXML name, as DeviceSettings.fxml is a controller-less wrapper around its content.
+			setHeader(controllerName, headerLabel);
 			getScene(root);
 		} catch (IOException ioException) {
 			LOGGER.error("Exception in loading settings", ioException);

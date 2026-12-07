@@ -58,6 +58,7 @@ import io.mosip.registration.controller.reg.HomeController;
 import io.mosip.registration.controller.reg.PacketHandlerController;
 import io.mosip.registration.controller.reg.RegistrationPreviewController;
 import io.mosip.registration.controller.reg.UserOnboardParentController;
+import io.mosip.registration.controller.settings.impl.DeviceSettingsController;
 import io.mosip.registration.dto.AuthenticationValidatorDTO;
 import io.mosip.registration.dto.RegistrationDTO;
 import io.mosip.registration.dto.ResponseDTO;
@@ -396,7 +397,12 @@ public class BaseController {
 			alertStage.setScene(scene);
 			alertStage.initModality(Modality.WINDOW_MODAL);
 			alertController.getAlertGridPane().setPrefHeight((double)context.length() / 2 + 110);
-			if (scanPopUpViewController.getPopupStage() != null
+			Stage deviceSettingsPopup = DeviceSettingsController.getActivePopupStage();
+			if (deviceSettingsPopup != null) {
+				// Device settings popup sits on top (of the scan popup too); parent alerts to it so they are not hidden.
+				alertStage.initOwner(deviceSettingsPopup);
+				alertTypeCheck(title, context, alertStage);
+			} else if (scanPopUpViewController.getPopupStage() != null
 					&& scanPopUpViewController.getPopupStage().isShowing()) {
 				alertStage.initOwner(scanPopUpViewController.getPopupStage());
 				alertTypeCheck(title, context, alertStage);

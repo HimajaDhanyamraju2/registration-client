@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 
 import io.mosip.kernel.core.logger.spi.Logger;
+import io.mosip.registration.api.docscanner.DeviceType;
 import io.mosip.registration.api.docscanner.DocScannerFacade;
 import io.mosip.registration.api.docscanner.DocScannerUtil;
 import io.mosip.registration.api.docscanner.dto.DocScanDevice;
@@ -24,6 +25,7 @@ import io.mosip.registration.constants.RegistrationUIConstants;
 import io.mosip.registration.context.SessionContext;
 import io.mosip.registration.controller.BaseController;
 import io.mosip.registration.controller.device.ScanPopUpViewController;
+import io.mosip.registration.controller.settings.impl.DeviceSettingsController;
 import io.mosip.registration.dto.packetmanager.DocumentDto;
 import io.mosip.registration.util.control.FxControl;
 import javafx.fxml.FXML;
@@ -91,6 +93,9 @@ public class DocumentScanController extends BaseController {
 
 	@Autowired
 	private DocScannerFacade docScannerFacade;
+
+	@Autowired
+	private DeviceSettingsController deviceSettingsController;
 
 	private String selectedScanDeviceName;
 
@@ -165,13 +170,21 @@ public class DocumentScanController extends BaseController {
 			return;
 		}
 
-		selectedScanDeviceName = selectedScanDeviceName == null ? devices.get(0).getId() : selectedScanDeviceName;
+		selectedScanDeviceName = selectedScanDeviceName == null ? getDefaultScanDevice(devices).getId() : selectedScanDeviceName;
 		Optional<DocScanDevice> result = devices.stream().filter(d -> d.getId().equals(selectedScanDeviceName)).findFirst();
 		LOGGER.info("Selected device name : {}", selectedScanDeviceName);
 
 		if(!result.isPresent()) {
-			LOGGER.info("No devices found for the selected device name : {}", selectedScanDeviceName);
-			generateAlert(RegistrationConstants.ERROR, RegistrationUIConstants.getMessageLanguageSpecific(RegistrationUIConstants.NO_DEVICE_FOUND));
+			// The previously selected device is no longer connected (e.g. scanner unplugged). Let the operator
+			// pick one of the connected devices in a popup, keeping the ongoing registration, then carry on.
+			LOGGER.info("Selected device {} is not connected, opening device settings popup", selectedScanDeviceName);
+			deviceSettingsController.openAsPopup(fXComponents.getStage(),
+					applicationContext.getApplicationLanguageLabelBundle().getString("deviceSettings"), () -> {
+						if (docScannerFacade.getConnectedDevices().stream()
+								.anyMatch(d -> d.getId().equals(selectedScanDeviceName))) {
+							initializeAndShowScanPopup(isPreviewOnly);
+						}
+					});
 			return;
 		}
 
@@ -235,6 +248,15 @@ public class DocumentScanController extends BaseController {
 		}
 
 		generateAlert(RegistrationConstants.ERROR, RegistrationUIConstants.getMessageLanguageSpecific(RegistrationUIConstants.SCAN_DOCUMENT_ERROR));
+	}
+
+	/**
+	 * Device to use when none is selected yet: a document scanner if one is connected,
+	 * so that a laptop's built-in webcam is not picked just because it is listed first.
+	 */
+	public DocScanDevice getDefaultScanDevice(List<DocScanDevice> devices) {
+		return devices.stream().filter(d -> DeviceType.SCANNER.equals(d.getDeviceType())).findFirst()
+				.orElse(devices.get(0));
 	}
 
 	public String getSelectedScanDeviceName() {
