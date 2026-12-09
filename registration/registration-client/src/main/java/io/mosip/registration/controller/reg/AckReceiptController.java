@@ -165,26 +165,6 @@ public class AckReceiptController extends BaseController implements Initializabl
 				printModalStage.close();
 			}
 
-			Map<String, Object> labels = (printLabels != null) ? printLabels : new java.util.HashMap<>();
-			List<Map<String, String>> fields = (printFields != null) ? printFields : new ArrayList<>();
-
-			// Same data the template prints, so preview and paper always match
-			String regId = textOf(labels.get("applicationId"), "N/A");
-			String formattedDate = textOf(labels.get("dateValue"), "");
-			String centerName = textOf(labels.get("centerValue"), textOf(labels.get("na"), "N/A"));
-			String officerId = textOf(labels.get("officerValue"), textOf(labels.get("na"), "N/A"));
-
-			Image qrImage = null;
-			try {
-				String qr = textOf(labels.get("qrCode"), null);
-				int idx = (qr == null) ? -1 : qr.indexOf("base64,");
-				if (idx != -1) {
-					byte[] bytes = java.util.Base64.getDecoder().decode(qr.substring(idx + "base64,".length()));
-					qrImage = new Image(new java.io.ByteArrayInputStream(bytes));
-				}
-			} catch (Exception ignored) {
-			}
-
 			Stage stage = new Stage(StageStyle.TRANSPARENT);
 
 			// Printer Icon Badge
@@ -214,107 +194,7 @@ public class AckReceiptController extends BaseController implements Initializabl
 			HBox headerBox = new HBox(12, iconBadge, headerText, headerSpacer, closeBtn);
 			headerBox.setAlignment(Pos.CENTER_LEFT);
 
-			// ==========================================
-			// GLOSSY THERMAL PAPER ROLL (80MM)
-			// ==========================================
-			VBox paperSlip = new VBox(6);
-			paperSlip.setMaxWidth(300);
-			paperSlip.setPrefWidth(300);
-			paperSlip.setAlignment(Pos.TOP_CENTER);
-			// Cylindrical glossy paper sheen gradient + drop shadow
-			paperSlip.setStyle("-fx-background-color: linear-gradient(to right, #F3F5F8 0%, #FFFFFF 12%, #FFFFFF 88%, #EDF1F5 100%); "
-					+ "-fx-border-color: #CBD5E1; -fx-border-width: 1px; "
-					+ "-fx-padding: 14 14 18 14; -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.22), 16.0, 0.0, 0.0, 6.0);");
-
-			// Top Perforated Edge
-			Label tearTop = new Label("- - - - - - - - - - - - - - - - - - - - - - - - -");
-			tearTop.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-text-fill: #94A3B8; -fx-font-size: 9.5px;");
-			tearTop.setAlignment(Pos.CENTER);
-			paperSlip.getChildren().add(tearTop);
-
-			// 1. Logo
-			try {
-				java.io.InputStream is = getClass().getResourceAsStream("/images/logo-final-small.png");
-				if (is != null) {
-					Image logoImg = new Image(is);
-					ImageView logoView = new ImageView(logoImg);
-					logoView.setFitHeight(44);
-					logoView.setFitWidth(44);
-					logoView.setPreserveRatio(true);
-					logoView.setSmooth(true);
-					paperSlip.getChildren().add(logoView);
-				}
-			} catch (Exception ignored) {
-			}
-
-			// 2. Title
-			Label docTitle = new Label(textOf(labels.get("title"), ""));
-			docTitle.setWrapText(true);
-			docTitle.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px; -fx-font-weight: 800; -fx-text-fill: #000000; -fx-alignment: center; -fx-text-alignment: center; -fx-padding: 2 0 1 0;");
-			paperSlip.getChildren().addAll(docTitle, createReceiptDivider());
-
-			// 3. QR Code + caption
-			if (qrImage != null) {
-				ImageView qrView = new ImageView(qrImage);
-				qrView.setFitWidth(100);
-				qrView.setFitHeight(100);
-				qrView.setPreserveRatio(true);
-				qrView.setSmooth(false);
-				Label qrCaption = new Label(textOf(labels.get("qrCaption"), ""));
-				qrCaption.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9.5px; -fx-font-weight: bold; -fx-text-fill: #000000; -fx-alignment: center; -fx-padding: 2 0 0 0;");
-				paperSlip.getChildren().addAll(qrView, qrCaption, createReceiptDivider());
-			}
-
-			// 4. Application ID box
-			VBox ridBox = new VBox(3);
-			ridBox.setAlignment(Pos.CENTER);
-			ridBox.setStyle("-fx-border-color: #000000; -fx-border-width: 1.5px; -fx-padding: 6 8; -fx-background-color: #FFFFFF;");
-
-			Label ridTitle = new Label(textOf(labels.get("ridLabel"), ""));
-			ridTitle.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: #000000;");
-
-			Label ridNum = new Label(regId);
-			ridNum.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12.5px; -fx-font-weight: 800; -fx-text-fill: #000000;");
-
-			Label dateRow = new Label(textOf(labels.get("date"), "") + ": " + formattedDate);
-			dateRow.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9px; -fx-font-weight: bold; -fx-text-fill: #000000;");
-
-			ridBox.getChildren().addAll(ridTitle, ridNum, dateRow);
-			paperSlip.getChildren().addAll(ridBox, createReceiptDivider());
-
-			// 5. Applicant section (rows come from mosip.registration.ack.print.fields)
-			paperSlip.getChildren().add(createReceiptSectionHeader(textOf(labels.get("applicantSection"), "")));
-			for (Map<String, String> row : fields) {
-				paperSlip.getChildren().add(createReceiptRow(row.get("label") + ":", row.get("value")));
-			}
-			paperSlip.getChildren().add(createReceiptDivider());
-
-			// 6. Center & officer section
-			paperSlip.getChildren().add(createReceiptSectionHeader(textOf(labels.get("centerSection"), "")));
-			paperSlip.getChildren().add(createReceiptRow(textOf(labels.get("center"), "") + ":", centerName));
-			paperSlip.getChildren().add(createReceiptRow(textOf(labels.get("officer"), "") + ":", officerId));
-			paperSlip.getChildren().add(createReceiptDivider());
-
-			// 7. Retention notice and end of receipt
-			String noticeStyle = "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 8.5px; -fx-font-weight: bold; -fx-text-fill: #000000; -fx-alignment: center; -fx-text-alignment: center;";
-			Object notice = labels.get("retainNotice");
-			if (notice instanceof List) {
-				for (Object line : (List<?>) notice) {
-					Label noticeLabel = new Label(String.valueOf(line));
-					noticeLabel.setStyle(noticeStyle);
-					noticeLabel.setWrapText(true);
-					paperSlip.getChildren().add(noticeLabel);
-				}
-			}
-
-			Label endSlip = new Label("*** " + textOf(labels.get("end"), "") + " ***");
-			endSlip.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9.5px; -fx-font-weight: 800; -fx-text-fill: #000000; -fx-alignment: center; -fx-padding: 3 0;");
-
-			Label tearBottom = new Label("- - - - - - - - - - - - \u2702 - - - - - - - - - - - -");
-			tearBottom.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-text-fill: #64748B; -fx-font-size: 10px;");
-			tearBottom.setAlignment(Pos.CENTER);
-
-			paperSlip.getChildren().addAll(endSlip, tearBottom);
+			VBox paperSlip = buildReceiptSlip(false);
 
 			// Paper Roll Scroll Container inside Workbench
 			ScrollPane paperScroll = new ScrollPane(paperSlip);
@@ -421,6 +301,144 @@ public class AckReceiptController extends BaseController implements Initializabl
 		}
 	}
 
+	/**
+	 * Builds the acknowledgement slip from printFields/printLabels. The same node tree is used
+	 * for the on-screen preview and for the printed output, so both always show identical content.
+	 *
+	 * @param forPrint true to build a plain version for the printer (no paper sheen, shadow or tear edges)
+	 */
+	private VBox buildReceiptSlip(boolean forPrint) {
+		Map<String, Object> labels = (printLabels != null) ? printLabels : new java.util.HashMap<>();
+		List<Map<String, String>> fields = (printFields != null) ? printFields : new ArrayList<>();
+
+		// Same data the template prints, so preview and paper always match
+		String regId = textOf(labels.get("applicationId"), "N/A");
+		String formattedDate = textOf(labels.get("dateValue"), "");
+		String centerName = textOf(labels.get("centerValue"), textOf(labels.get("na"), "N/A"));
+		String officerId = textOf(labels.get("officerValue"), textOf(labels.get("na"), "N/A"));
+
+		Image qrImage = null;
+		try {
+			String qr = textOf(labels.get("qrCode"), null);
+			int idx = (qr == null) ? -1 : qr.indexOf("base64,");
+			if (idx != -1) {
+				byte[] bytes = java.util.Base64.getDecoder().decode(qr.substring(idx + "base64,".length()));
+				qrImage = new Image(new java.io.ByteArrayInputStream(bytes));
+			}
+		} catch (Exception ignored) {
+		}
+
+		// ==========================================
+		// GLOSSY THERMAL PAPER ROLL (80MM)
+		// ==========================================
+		VBox paperSlip = new VBox(6);
+		paperSlip.setMaxWidth(300);
+		paperSlip.setPrefWidth(300);
+		paperSlip.setAlignment(Pos.TOP_CENTER);
+		if (forPrint) {
+			// Plain white paper for the printer / PDF
+			paperSlip.setStyle("-fx-background-color: #FFFFFF; -fx-padding: 6 8 10 8;");
+		} else {
+			// Cylindrical glossy paper sheen gradient + drop shadow
+			paperSlip.setStyle("-fx-background-color: linear-gradient(to right, #F3F5F8 0%, #FFFFFF 12%, #FFFFFF 88%, #EDF1F5 100%); "
+					+ "-fx-border-color: #CBD5E1; -fx-border-width: 1px; "
+					+ "-fx-padding: 14 14 18 14; -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.22), 16.0, 0.0, 0.0, 6.0);");
+
+			// Top Perforated Edge
+			Label tearTop = new Label("- - - - - - - - - - - - - - - - - - - - - - - - -");
+			tearTop.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-text-fill: #94A3B8; -fx-font-size: 9.5px;");
+			tearTop.setAlignment(Pos.CENTER);
+			paperSlip.getChildren().add(tearTop);
+		}
+
+		// 1. Logo
+		try {
+			java.io.InputStream is = getClass().getResourceAsStream("/images/logo-final-small.png");
+			if (is != null) {
+				Image logoImg = new Image(is);
+				ImageView logoView = new ImageView(logoImg);
+				logoView.setFitHeight(44);
+				logoView.setFitWidth(44);
+				logoView.setPreserveRatio(true);
+				logoView.setSmooth(true);
+				paperSlip.getChildren().add(logoView);
+			}
+		} catch (Exception ignored) {
+		}
+
+		// 2. Title
+		Label docTitle = new Label(textOf(labels.get("title"), ""));
+		docTitle.setWrapText(true);
+		docTitle.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px; -fx-font-weight: 800; -fx-text-fill: #000000; -fx-alignment: center; -fx-text-alignment: center; -fx-padding: 2 0 1 0;");
+		paperSlip.getChildren().addAll(docTitle, createReceiptDivider());
+
+		// 3. QR Code + caption
+		if (qrImage != null) {
+			ImageView qrView = new ImageView(qrImage);
+			qrView.setFitWidth(100);
+			qrView.setFitHeight(100);
+			qrView.setPreserveRatio(true);
+			qrView.setSmooth(false);
+			Label qrCaption = new Label(textOf(labels.get("qrCaption"), ""));
+			qrCaption.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9.5px; -fx-font-weight: bold; -fx-text-fill: #000000; -fx-alignment: center; -fx-padding: 2 0 0 0;");
+			paperSlip.getChildren().addAll(qrView, qrCaption, createReceiptDivider());
+		}
+
+		// 4. Application ID box
+		VBox ridBox = new VBox(3);
+		ridBox.setAlignment(Pos.CENTER);
+		ridBox.setStyle("-fx-border-color: #000000; -fx-border-width: 1.5px; -fx-padding: 6 8; -fx-background-color: #FFFFFF;");
+
+		Label ridTitle = new Label(textOf(labels.get("ridLabel"), ""));
+		ridTitle.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: #000000;");
+
+		Label ridNum = new Label(regId);
+		ridNum.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12.5px; -fx-font-weight: 800; -fx-text-fill: #000000;");
+
+		Label dateRow = new Label(textOf(labels.get("date"), "") + ": " + formattedDate);
+		dateRow.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9px; -fx-font-weight: bold; -fx-text-fill: #000000;");
+
+		ridBox.getChildren().addAll(ridTitle, ridNum, dateRow);
+		paperSlip.getChildren().addAll(ridBox, createReceiptDivider());
+
+		// 5. Applicant section (rows come from mosip.registration.ack.print.fields)
+		paperSlip.getChildren().add(createReceiptSectionHeader(textOf(labels.get("applicantSection"), "")));
+		for (Map<String, String> row : fields) {
+			paperSlip.getChildren().add(createReceiptRow(row.get("label") + ":", row.get("value")));
+		}
+		paperSlip.getChildren().add(createReceiptDivider());
+
+		// 6. Center & officer section
+		paperSlip.getChildren().add(createReceiptSectionHeader(textOf(labels.get("centerSection"), "")));
+		paperSlip.getChildren().add(createReceiptRow(textOf(labels.get("center"), "") + ":", centerName));
+		paperSlip.getChildren().add(createReceiptRow(textOf(labels.get("officer"), "") + ":", officerId));
+		paperSlip.getChildren().add(createReceiptDivider());
+
+		// 7. Retention notice and end of receipt
+		String noticeStyle = "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 8.5px; -fx-font-weight: bold; -fx-text-fill: #000000; -fx-alignment: center; -fx-text-alignment: center;";
+		Object notice = labels.get("retainNotice");
+		if (notice instanceof List) {
+			for (Object line : (List<?>) notice) {
+				Label noticeLabel = new Label(String.valueOf(line));
+				noticeLabel.setStyle(noticeStyle);
+				noticeLabel.setWrapText(true);
+				paperSlip.getChildren().add(noticeLabel);
+			}
+		}
+
+		Label endSlip = new Label("*** " + textOf(labels.get("end"), "") + " ***");
+		endSlip.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 9.5px; -fx-font-weight: 800; -fx-text-fill: #000000; -fx-alignment: center; -fx-padding: 3 0;");
+
+		paperSlip.getChildren().add(endSlip);
+		if (!forPrint) {
+			Label tearBottom = new Label("- - - - - - - - - - - - \u2702 - - - - - - - - - - - -");
+			tearBottom.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-text-fill: #64748B; -fx-font-size: 10px;");
+			tearBottom.setAlignment(Pos.CENTER);
+			paperSlip.getChildren().add(tearBottom);
+		}
+		return paperSlip;
+	}
+
 	private HBox createReceiptRow(String label, String value) {
 		HBox row = new HBox(4);
 		row.setAlignment(Pos.CENTER_LEFT);
@@ -484,18 +502,43 @@ public class AckReceiptController extends BaseController implements Initializabl
 				job.getJobSettings().setJobName(regId + "_Thermal_80mm");
 
 				javafx.print.Printer printer = job.getPrinter();
+				javafx.print.PageLayout pageLayout = null;
 				if (printer != null) {
-					javafx.print.PageLayout pageLayout = printer.createPageLayout(
+					pageLayout = printer.createPageLayout(
 							printer.getDefaultPageLayout().getPaper(),
 							javafx.print.PageOrientation.PORTRAIT,
 							javafx.print.Printer.MarginType.HARDWARE_MINIMUM);
 					job.getJobSettings().setPageLayout(pageLayout);
+				} else {
+					pageLayout = job.getJobSettings().getPageLayout();
 				}
 
-				webView.getEngine().print(job);
-				job.endJob();
-				generateAlert(RegistrationConstants.ALERT_INFORMATION,
-						RegistrationUIConstants.getMessageLanguageSpecific(RegistrationUIConstants.PRINT_INITIATION_SUCCESS));
+				// Print the same slip the preview shows (built from printFields/printLabels),
+				// not the WebView, whose HTML comes from the synced ack template.
+				VBox slip = buildReceiptSlip(true);
+				new Scene(new javafx.scene.Group(slip));
+				slip.applyCss();
+				slip.layout();
+				slip.resize(slip.prefWidth(-1), slip.prefHeight(slip.prefWidth(-1)));
+				slip.layout();
+
+				double scale = Math.min(1.0, Math.min(
+						pageLayout.getPrintableWidth() / slip.getWidth(),
+						pageLayout.getPrintableHeight() / slip.getHeight()));
+				if (scale < 1.0) {
+					slip.getTransforms().add(new javafx.scene.transform.Scale(scale, scale));
+				}
+
+				if (job.printPage(pageLayout, slip)) {
+					job.endJob();
+					generateAlert(RegistrationConstants.ALERT_INFORMATION,
+							RegistrationUIConstants.getMessageLanguageSpecific(RegistrationUIConstants.PRINT_INITIATION_SUCCESS));
+				} else {
+					job.cancelJob();
+					LOGGER.warn("REGISTRATION - UI - ACK_RECEIPT_CONTROLLER", RegistrationConstants.APPLICATION_NAME,
+							RegistrationConstants.APPLICATION_ID, "Printing of acknowledgement slip failed or was cancelled");
+					generateAlert(RegistrationConstants.ERROR, "Printing error: unable to print the acknowledgement slip.");
+				}
 			} else {
 				LOGGER.warn("REGISTRATION - UI - ACK_RECEIPT_CONTROLLER", RegistrationConstants.APPLICATION_NAME,
 						RegistrationConstants.APPLICATION_ID, "No PrinterJob available");
